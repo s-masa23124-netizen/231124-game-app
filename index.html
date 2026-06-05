@@ -1,0 +1,695 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Retro Highway Evader</title>
+    <!-- Tailwind CSS (Aesthetics & Layout) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts for retro arcade vibe -->
+    <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Share Tech Mono', monospace;
+            background-color: #0f172a;
+            user-select: none;
+            touch-action: manipulation;
+        }
+        .arcade-font {
+            font-family: 'Press Start 2P', cursive;
+        }
+        /* 道路のスクロールアニメーション効果 */
+        @keyframes roadScroll {
+            0% { background-position-y: 0px; }
+            100% { background-position-y: 400px; }
+        }
+        .road-bg {
+            background-image: 
+                linear-gradient(90deg, transparent 0%, transparent 2%, #475569 2%, #475569 98%, transparent 98%, transparent 100%),
+                linear-gradient(90deg, transparent 32%, #e2e8f0 32%, #e2e8f0 34%, transparent 34%, transparent 66%, #e2e8f0 66%, #e2e8f0 68%, transparent 68%);
+            background-size: 100% 100%, 100px 80px;
+            background-repeat: no-repeat, repeat-y;
+            animation: roadScroll 0.5s linear infinite;
+        }
+        .road-bg.paused {
+            animation-play-state: paused;
+        }
+    </style>
+</head>
+<body class="flex flex-col items-center justify-center min-h-screen text-white overflow-hidden p-4">
+
+    <!-- メインコンテナ -->
+    <div class="relative w-full max-w-md bg-slate-900 border-4 border-indigo-500 rounded-xl overflow-hidden shadow-2xl flex flex-col items-center">
+        
+        <!-- ヘッダー / スコア表示 -->
+        <div class="w-full bg-slate-950 p-3 flex justify-between items-center border-b-4 border-indigo-500">
+            <!-- スコア表示エリア。初期状態（メニュー）では非表示(invisible)にし、プレイ中だけ表示 -->
+            <div id="score-container" class="invisible">
+                <span class="text-xs text-indigo-400 block uppercase tracking-wider">Score</span>
+                <span id="score-display" class="text-2xl font-bold text-amber-400">00000</span>
+            </div>
+            <div class="text-center">
+                <span class="text-xs text-slate-400 block uppercase tracking-wider">Difficulty</span>
+                <span id="difficulty-badge" class="text-xs font-bold px-2 py-0.5 rounded bg-green-500/20 text-green-400 uppercase tracking-wider">EASY</span>
+            </div>
+            <div class="text-right">
+                <!-- ハイスコアの文字を「HI - SCORE」へ変更 -->
+                <span class="text-xs text-pink-400 block uppercase tracking-wider">HI - SCORE</span>
+                <span id="hiscore-display" class="text-2xl font-bold text-pink-500">00000</span>
+            </div>
+        </div>
+
+        <!-- ゲーム画面エリア (キャンバスコンテナ) -->
+        <div class="relative w-full aspect-[3/4] bg-slate-800 overflow-hidden">
+            <!-- 疑似3D/2Dトップダウン・ビューのキャンバス。解像度を450x600に固定してレスポンシブ対応 -->
+            <canvas id="game-canvas" width="450" height="600" class="w-full h-full block"></canvas>
+
+            <!-- スタート画面（ホーム）オーバーレイ -->
+            <div id="start-screen" class="absolute inset-0 bg-slate-950/95 flex flex-col items-center justify-center p-6 text-center z-10 transition-all duration-300">
+                <h1 class="arcade-font text-2xl text-indigo-400 mb-1 animate-pulse">HIGHWAY</h1>
+                <h1 class="arcade-font text-3xl text-pink-500 mb-4 font-bold tracking-widest">EVADER</h1>
+                
+                <!-- 説明文をおジャマ車両に変更し、改行を適用 -->
+                <p class="text-xs text-slate-400 mb-6 max-w-xs leading-relaxed">
+                    おジャマ車両を左右に避け続けろ！<br>ぶつかれば一瞬で大爆発！
+                </p>
+
+                <!-- 難易度選択エリア -->
+                <div class="w-full max-w-xs mb-6">
+                    <span class="text-xs text-indigo-300 block mb-3 uppercase tracking-widest arcade-font text-center">SELECT DIFFICULTY</span>
+                    <div class="flex flex-col gap-2.5 text-left">
+                        <button onclick="selectDifficulty('easy')" id="diff-easy" class="difficulty-btn py-3 px-4 rounded-lg font-bold border-2 border-green-500 bg-green-950/60 text-green-400 transition-all flex flex-col items-center justify-center">
+                            <span class="text-sm">初級 : EASY (ゆっくり＆安全)</span>
+                        </button>
+                        <button onclick="selectDifficulty('normal')" id="diff-normal" class="difficulty-btn py-3 px-4 rounded-lg font-bold border-2 border-slate-700 bg-slate-900/40 text-slate-400 hover:border-amber-500 hover:text-amber-400 transition-all flex flex-col items-center justify-center">
+                            <span class="text-sm">中級 : NORMAL (標準スピード)</span>
+                        </button>
+                        <!-- HARDの右の文を「(スリル満点！)」へ変更 -->
+                        <button onclick="selectDifficulty('hard')" id="diff-hard" class="difficulty-btn py-3 px-4 rounded-lg font-bold border-2 border-slate-700 bg-slate-900/40 text-slate-400 hover:border-red-500 hover:text-red-400 transition-all flex flex-col items-center justify-center">
+                            <span class="text-sm">上級 : HARD (スリル満点！)</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- スタートボタンを「GAME START」へ変更 -->
+                <button id="start-btn" class="arcade-font text-xs bg-gradient-to-r from-pink-500 to-indigo-600 hover:from-pink-600 hover:to-indigo-700 text-white font-bold py-3.5 px-8 rounded-full shadow-lg transform active:scale-95 transition-all">
+                    GAME START
+                </button>
+            </div>
+
+            <!-- ゲームオーバー画面オーバーレイ (初期非表示) -->
+            <div id="gameover-screen" class="absolute inset-0 bg-red-950/95 flex flex-col items-center justify-center p-6 text-center z-10 hidden">
+                <h2 class="arcade-font text-3xl text-red-500 mb-1 animate-bounce">GAME OVER</h2>
+                <p class="text-lg text-amber-400 mb-4">CRASHED!</p>
+                
+                <div class="bg-black/40 border border-red-900/50 rounded-lg p-3 mb-6 w-full max-w-xs">
+                    <div class="flex justify-between mb-1.5">
+                        <span class="text-slate-400 text-xs">難易度:</span>
+                        <span id="final-diff" class="text-xs font-bold text-indigo-300 uppercase">EASY</span>
+                    </div>
+                    <div class="flex justify-between mb-1.5">
+                        <span class="text-slate-400 text-xs">今回のスコア:</span>
+                        <span id="final-score" class="text-lg font-bold text-white">0</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-slate-400 text-xs">ハイスコア:</span>
+                        <span id="final-hiscore" class="text-lg font-bold text-pink-400">0</span>
+                    </div>
+                </div>
+
+                <div class="flex flex-col gap-3 w-full max-w-xs">
+                    <button id="restart-btn" class="arcade-font text-xs bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold py-3 rounded-full shadow-lg transform active:scale-95 transition-all">
+                        TRY AGAIN
+                    </button>
+                    <button id="home-btn" class="arcade-font text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold py-3 rounded-full shadow-lg transform active:scale-95 transition-all">
+                        BACK TO HOME
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- コントロールボタン (モバイル・タッチ用) -->
+        <div class="w-full bg-slate-950 p-4 border-t-4 border-indigo-500 flex justify-between gap-4">
+            <button id="btn-left" class="flex-1 bg-slate-800 hover:bg-slate-700 text-white font-bold py-4 px-6 rounded-xl border-b-4 border-slate-950 active:border-b-0 active:translate-y-[4px] flex items-center justify-center transition-all select-none touch-none">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8 text-indigo-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="3">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" />
+                </svg>
+            </button>
+            <button id="btn-right" class="flex-1 bg-slate-800 hover:bg-slate-700 text-white font-bold py-4 px-6 rounded-xl border-b-4 border-slate-950 active:border-b-0 active:translate-y-[4px] flex items-center justify-center transition-all select-none touch-none">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8 text-indigo-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="3">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
+                </svg>
+            </button>
+        </div>
+    </div>
+
+    <!-- フッター -->
+    <div class="mt-4 text-xs text-slate-500 text-center max-w-md">
+        <p>※PCでは [← / A]キーで左車線、[→ / D]キーで右車線へ移動できます。</p>
+    </div>
+
+    <!-- ゲームロジック -->
+    <script>
+        // キャンバスのセットアップ (解像度固定 450x600)
+        const canvas = document.getElementById('game-canvas');
+        const ctx = canvas.getContext('2d');
+
+        // 状態定義
+        const STATE_MENU = 'menu';
+        const STATE_PLAYING = 'playing';
+        const STATE_GAMEOVER = 'gameover';
+        let gameState = STATE_MENU;
+
+        // 難易度設定データ
+        // すべての難易度で「速度」は終始完全に一定です。
+        // 一度に出現する最大台数は常に最大1台に固定。
+        const DIFFICULTIES = {
+            easy: {
+                roadSpeed: 5,           // 自車のベース速度
+                baseSpawnInterval: 150, // 初期の出現頻度（どのモードでも150フレームで統一！）
+                enemySpeed: 2.0,        // おジャマ車両のベース速度 (相対接近速度は 5.0 - 2.0 = 3.0px/f)
+                maxSimultaneous: 1,     // 一度に出現する最大台数（常に1台のみ）
+                speedUpInterval: 1000,  // 出現間隔を短縮させるスコア間隔
+                speedUpFactorStep: 0.03,// 進行による出現頻度アップのステップ割合
+                spawnIntervalMin: 80,   // 最も難易度が上がったときは80フレームを100%死守
+                color: 'text-green-400',
+                bgColor: 'bg-green-500/20',
+                label: 'EASY'
+            },
+            normal: {
+                roadSpeed: 7.5,         // 自車のベース速度
+                baseSpawnInterval: 150, // 初期の出現頻度（どのモードでも150フレームで統一！）
+                enemySpeed: 4.0,        // おジャマ車両のベース速度 (相対接近速度は 7.5 - 4.0 = 3.5px/f)
+                maxSimultaneous: 1,     // 常に1台のみ
+                speedUpInterval: 800,
+                speedUpFactorStep: 0.04,
+                spawnIntervalMin: 80,   // 最小80フレーム
+                color: 'text-amber-400',
+                bgColor: 'bg-amber-500/20',
+                label: 'NORMAL'
+            },
+            hard: {
+                roadSpeed: 10,          // 自車のベース速度
+                enemySpeed: 5.5,        // おジャマ車両のベース速度 (相対接近速度は 10.0 - 5.5 = 4.5px/f)
+                maxSimultaneous: 1,     // 常に1台のみ
+                speedUpInterval: 700,
+                speedUpFactorStep: 0.05,
+                spawnIntervalMin: 80,   // 最小80フレームを死守
+                color: 'text-red-400',
+                bgColor: 'bg-red-500/20',
+                label: 'HARD'
+            }
+        };
+        let currentDiffKey = 'easy';
+
+        // モード別ハイスコア読み込み用の関数
+        function getHiScoreFor(diffKey) {
+            return parseInt(localStorage.getItem('retro_highway_hiscore_' + diffKey)) || 0;
+        }
+
+        // ゲーム内の変数
+        let score = 0;
+
+        let playerLane = 1; // 0: 左, 1: 中, 2: 右
+        let targetX = 0;    // スムーズな車線変更用のアニメーションターゲットX
+        let playerX = 0;    // 現在のプレイヤー車のX座標
+        let playerY = 480;  // プレイヤー車のY座標 (下部に固定)
+        const carWidth = 45;
+        const carHeight = 85;
+
+        // 敵の車リスト
+        let enemies = [];
+        // 爆発・排気煙のパーティクルリスト
+        let particles = [];
+        // 道路スクロール用のオフセット
+        let roadOffset = 0;
+
+        // 動的ゲームパラメータ設定
+        let roadSpeed = 5;
+        let enemySpawnTimer = 0;
+        let spawnInterval = 150; // フレーム単位の出現間隔（update内で物理距離から動的逆算されます）
+
+        // 色パレット
+        const playerColor = '#3b82f6'; // 明るいブルー
+        const enemyColors = [
+            '#ef4444', // レッド
+            '#eab308', // イエロー
+            '#10b981', // グリーン
+            '#a855f7', // パープル
+            '#f97316'  // オレンジ
+        ];
+
+        // 難易度選択の切り替え処理
+        function selectDifficulty(diffKey) {
+            currentDiffKey = diffKey;
+            
+            // 全ての難易度ボタンのデザインをリセット
+            const buttons = document.querySelectorAll('.difficulty-btn');
+            buttons.forEach(btn => {
+                btn.className = "difficulty-btn py-3 px-4 rounded-lg font-bold border-2 border-slate-700 bg-slate-900/40 text-slate-400 hover:bg-slate-800 transition-all flex flex-col items-center justify-center";
+            });
+
+            // 選択されたボタンを強調表示
+            const activeBtn = document.getElementById(`diff-${diffKey}`);
+            if (diffKey === 'easy') {
+                activeBtn.className = "difficulty-btn py-3 px-4 rounded-lg font-bold border-2 border-green-500 bg-green-950/60 text-green-400 transition-all flex flex-col items-center justify-center";
+            } else if (diffKey === 'normal') {
+                activeBtn.className = "difficulty-btn py-3 px-4 rounded-lg font-bold border-2 border-amber-500 bg-amber-950/60 text-amber-400 transition-all flex flex-col items-center justify-center";
+            } else if (diffKey === 'hard') {
+                activeBtn.className = "difficulty-btn py-3 px-4 rounded-lg font-bold border-2 border-red-500 bg-red-950/60 text-red-400 transition-all flex flex-col items-center justify-center";
+            }
+
+            // ヘッダー難易度バッジの更新
+            const badge = document.getElementById('difficulty-badge');
+            const data = DIFFICULTIES[diffKey];
+            badge.innerText = data.label;
+            badge.className = `text-xs font-bold px-2 py-0.5 rounded ${data.bgColor} ${data.color} uppercase tracking-wider`;
+
+            // 画面右上のHi-Scoreを選択中モードの個別記録に切り替える
+            const currentHi = getHiScoreFor(diffKey);
+            document.getElementById('hiscore-display').innerText = String(currentHi).padStart(5, '0');
+        }
+
+        // 鍵盤入力の監視
+        window.addEventListener('keydown', (e) => {
+            if (gameState !== STATE_PLAYING) return;
+            if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
+                movePlayer(-1);
+            } else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
+                movePlayer(1);
+            }
+        });
+
+        // モバイルボタンイベント
+        document.getElementById('btn-left').addEventListener('click', (e) => {
+            e.preventDefault();
+            if (gameState === STATE_PLAYING) movePlayer(-1);
+        });
+        document.getElementById('btn-right').addEventListener('click', (e) => {
+            e.preventDefault();
+            if (gameState === STATE_PLAYING) movePlayer(1);
+        });
+
+        // 車線変更関数
+        function movePlayer(dir) {
+            let nextLane = playerLane + dir;
+            if (nextLane >= 0 && nextLane <= 2) {
+                playerLane = nextLane;
+                targetX = getLaneCenterX(playerLane);
+            }
+        }
+
+        // 車線の中心X座標を算出
+        function getLaneCenterX(lane) {
+            const laneWidth = canvas.width / 3;
+            return laneWidth * lane + laneWidth / 2;
+        }
+
+        // 初期化 (ゲームスタート)
+        function initGame() {
+            score = 0;
+            gameState = STATE_PLAYING;
+            playerLane = 1;
+            playerX = getLaneCenterX(playerLane);
+            targetX = playerX;
+            playerY = canvas.height - 120; // 480pxに固定
+            enemies = [];
+            particles = [];
+            enemySpawnTimer = 0;
+
+            // 難易度に応じたパラメータ反映
+            const diffData = DIFFICULTIES[currentDiffKey];
+            roadSpeed = diffData.roadSpeed;
+
+            // プレイ中のみ左上にスコアを表示
+            document.getElementById('score-container').classList.remove('invisible');
+            document.getElementById('score-display').innerText = '00000';
+            
+            document.getElementById('start-screen').classList.add('hidden');
+            document.getElementById('gameover-screen').classList.add('hidden');
+
+            // プレイ開始時、選択難易度ハイスコアを改めてヘッダーに固定
+            document.getElementById('hiscore-display').innerText = String(getHiScoreFor(currentDiffKey)).padStart(5, '0');
+        }
+
+        // ホーム画面に戻る
+        function backToHome() {
+            gameState = STATE_MENU;
+            
+            // 左上のスコア表示を再び非表示に
+            document.getElementById('score-container').classList.add('invisible');
+            
+            document.getElementById('gameover-screen').classList.add('hidden');
+            document.getElementById('start-screen').classList.remove('hidden');
+            
+            selectDifficulty(currentDiffKey);
+        }
+
+        // 爆発エフェクトの生成
+        function createExplosion(x, y) {
+            const count = 60;
+            for (let i = 0; i < count; i++) {
+                const angle = Math.random() * Math.PI * 2;
+                const speed = 2 + Math.random() * 9;
+                const size = 3 + Math.random() * 12;
+                const life = 35 + Math.random() * 45;
+                
+                let color = '#ff5722';
+                const rand = Math.random();
+                if (rand < 0.3) color = '#ffeb3b';
+                else if (rand < 0.6) color = '#f44336';
+                else if (rand < 0.8) color = '#7f8c8d';
+
+                particles.push({
+                    x: x,
+                    y: y,
+                    vx: Math.cos(angle) * speed,
+                    vy: Math.sin(angle) * speed,
+                    size: size,
+                    life: life,
+                    maxLife: life,
+                    color: color,
+                    type: 'explosion'
+                });
+            }
+        }
+
+        // 排気煙（排気ガス）エフェクトの追加
+        function createExhaustSmoke(x, y) {
+            particles.push({
+                x: x,
+                y: y,
+                vx: -0.3 + Math.random() * 0.6,
+                vy: 2 + Math.random() * 2, // 後方に流れる
+                size: 2 + Math.random() * 4,
+                life: 15 + Math.random() * 10,
+                maxLife: 25,
+                color: 'rgba(203, 213, 225, 0.4)', // 薄いグレー
+                type: 'smoke'
+            });
+        }
+
+        // 敵の出現 (常に最大1台のみ。車線は完全にランダム)
+        function spawnEnemy() {
+            const diffData = DIFFICULTIES[currentDiffKey];
+            const activeLanes = [0, 1, 2];
+            
+            // 車線をランダムにシャッフルし、選ばれた1レーンのみに召喚
+            activeLanes.sort(() => Math.random() - 0.5);
+            const lane = activeLanes[0];
+            const laneX = getLaneCenterX(lane);
+            
+            // ゲーム進行に関わらず、初期設定の固定速度（enemySpeed）を維持
+            const enemySpeed = diffData.enemySpeed;
+            const color = enemyColors[Math.floor(Math.random() * enemyColors.length)];
+            
+            enemies.push({
+                x: laneX,
+                y: -carHeight,
+                width: carWidth,
+                height: carHeight,
+                speed: enemySpeed,
+                color: color,
+                lane: lane,
+                type: Math.floor(Math.random() * 3)
+            });
+        }
+
+        // 衝突判定 (矩形衝突)
+        function checkCollision(r1, r2) {
+            const paddingX = 8;
+            const paddingY = 12;
+            return !(r1.x - r1.width/2 + paddingX > r2.x + r2.width/2 - paddingX ||
+                     r1.x + r1.width/2 - paddingX < r2.x - r2.width/2 + paddingX ||
+                     r1.y - r1.height/2 + paddingY > r2.y + r2.height/2 - paddingY ||
+                     r1.y + r1.height/2 - paddingY < r2.y - r2.height/2 + paddingY);
+        }
+
+        // 描画ヘルパー：車を描画
+        function drawCar(x, y, w, h, color, isPlayer) {
+            ctx.save();
+            ctx.translate(x, y);
+
+            // 1. 影の描画
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.4)';
+            ctx.fillRect(-w/2 + 4, -h/2 + 8, w, h, 8);
+
+            // 2. メインボディ
+            ctx.fillStyle = color;
+            ctx.beginPath();
+            ctx.roundRect(-w/2, -h/2, w, h, 10);
+            ctx.fill();
+
+            // 3. タイヤ4つ
+            ctx.fillStyle = '#1e293b';
+            ctx.fillRect(-w/2 - 3, -h/2 + 12, 5, 16);  // 左上
+            ctx.fillRect(w/2 - 2, -h/2 + 12, 5, 16);   // 右上
+            ctx.fillRect(-w/2 - 3, h/2 - 28, 5, 16);   // 左下
+            ctx.fillRect(w/2 - 2, h/2 - 28, 5, 16);    // 右下
+
+            // 4. ガラス（フロントウインドウ / 車両前方）
+            ctx.fillStyle = '#38bdf8';
+            ctx.beginPath();
+            ctx.moveTo(-w/2 + 6, -h/2 + 25);
+            ctx.lineTo(w/2 - 6, -h/2 + 25);
+            ctx.lineTo(w/2 - 9, -h/2 + 40);
+            ctx.lineTo(-w/2 + 9, -h/2 + 40);
+            ctx.closePath();
+            ctx.fill();
+
+            // 5. リアウインドウ（車両後方）
+            ctx.fillStyle = '#38bdf8';
+            ctx.beginPath();
+            ctx.moveTo(-w/2 + 8, h/2 - 15);
+            ctx.lineTo(w/2 - 8, h/2 - 15);
+            ctx.lineTo(w/2 - 10, h/2 - 25);
+            ctx.lineTo(-w/2 + 10, h/2 - 25);
+            ctx.closePath();
+            ctx.fill();
+
+            // 6. 前後ライトおよびマフラーの描画
+            if (isPlayer) {
+                // 自車（プレイヤー）：前方に明るいヘッドライトを照射
+                ctx.fillStyle = 'rgba(253, 224, 71, 0.5)';
+                ctx.beginPath();
+                ctx.moveTo(-w/2 + 6, -h/2);
+                ctx.lineTo(-w/2 - 15, -h/2 - 60);
+                ctx.lineTo(-w/2 + 20, -h/2 - 60);
+                ctx.closePath();
+                ctx.fill();
+
+                ctx.beginPath();
+                ctx.moveTo(w/2 - 6, -h/2);
+                ctx.lineTo(w/2 - 20, -h/2 - 60);
+                ctx.lineTo(w/2 + 15, -h/2 - 60);
+                ctx.closePath();
+                ctx.fill();
+                
+                // 自車のマフラー（左下）
+                ctx.fillStyle = '#64748b';
+                ctx.fillRect(-w/2 + 8, h/2 - 2, 6, 4);
+            } else {
+                // 【おジャマ車両：プレイヤーと同方向、つまり背中を向けている】
+                // ① 真っ赤なテールランプ（後部左右）
+                ctx.fillStyle = '#ef4444';
+                ctx.shadowColor = '#ef4444';
+                ctx.shadowBlur = 6;
+                ctx.fillRect(-w/2 + 3, h/2 - 6, 8, 4);  // 左側テール
+                ctx.fillRect(w/2 - 11, h/2 - 6, 8, 4);  // 右側テール
+                ctx.shadowBlur = 0; // シャドウ効果をリセット
+
+                // ② ナンバープレート（中央下部）
+                ctx.fillStyle = '#f8fafc'; // 白地
+                ctx.fillRect(-6, h/2 - 5, 12, 4);
+                ctx.fillStyle = '#15803d'; // 緑文字の簡易ドット
+                ctx.fillRect(-4, h/2 - 4, 8, 2);
+
+                // ③ マフラー（左下）
+                ctx.fillStyle = '#334155';
+                ctx.fillRect(-w/2 + 8, h/2 - 2, 6, 4);
+            }
+
+            // 7. ストライプデコレーション（レーシングカー風ライン）
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
+            ctx.fillRect(-3, -h/2 + 5, 2, h - 35);
+            ctx.fillRect(1, -h/2 + 5, 2, h - 35);
+
+            ctx.restore();
+        }
+
+        // 背景道路の描画
+        function drawRoad() {
+            const w = canvas.width;
+            const h = canvas.height;
+            const laneW = w / 3;
+
+            // アスファルト
+            ctx.fillStyle = '#334155';
+            ctx.fillRect(0, 0, w, h);
+
+            // 路肩
+            ctx.fillStyle = '#cbd5e1';
+            ctx.fillRect(0, 0, 8, h);
+            ctx.fillRect(w - 8, 0, 8, h);
+
+            // 車線境界
+            ctx.fillStyle = '#cbd5e1';
+            const dashHeight = 40;
+            const gapHeight = 45;
+            const totalPatternHeight = dashHeight + gapHeight;
+
+            if (gameState === STATE_PLAYING) {
+                roadOffset = (roadOffset + roadSpeed) % totalPatternHeight;
+            } else if (gameState === STATE_MENU) {
+                roadOffset = (roadOffset + 3) % totalPatternHeight;
+            }
+
+            for (let y = -totalPatternHeight + roadOffset; y < h; y += totalPatternHeight) {
+                ctx.fillRect(laneW - 3, y, 6, dashHeight);
+                ctx.fillRect(laneW * 2 - 3, y, 6, dashHeight);
+            }
+        }
+
+        // ゲームオーバー処理
+        function triggerGameOver() {
+            gameState = STATE_GAMEOVER;
+            createExplosion(playerX, playerY);
+
+            // スコアカウントコンテナを非表示に戻してゲームオーバー画面に集中させる
+            document.getElementById('score-container').classList.add('invisible');
+
+            // 現在選択中モードのハイスコアキーを取得
+            const hiScoreKey = 'retro_highway_hiscore_' + currentDiffKey;
+            let currentHi = getHiScoreFor(currentDiffKey);
+
+            if (score > currentHi) {
+                currentHi = score;
+                localStorage.setItem(hiScoreKey, currentHi);
+                document.getElementById('hiscore-display').innerText = String(currentHi).padStart(5, '0');
+            }
+
+            // ゲームオーバー表示の更新
+            document.getElementById('final-diff').innerText = DIFFICULTIES[currentDiffKey].label;
+            document.getElementById('final-score').innerText = score;
+            document.getElementById('final-hiscore').innerText = currentHi;
+
+            setTimeout(() => {
+                document.getElementById('gameover-screen').classList.remove('hidden');
+            }, 1000);
+        }
+
+        // メインループ
+        function update() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            drawRoad();
+
+            if (gameState === STATE_PLAYING) {
+                score += 1;
+                document.getElementById('score-display').innerText = String(score).padStart(5, '0');
+
+                // 難易度設定からパラメータを取得
+                const diffData = DIFFICULTIES[currentDiffKey];
+                roadSpeed = diffData.roadSpeed;
+                const currentEnemySpeed = diffData.enemySpeed;
+
+                // 物理的な車間距離（ピクセル距離）を動的に計算
+                // スコア0の時点では450ピクセル、30000点で80フレームのEASY相対速度換算（3.0px/f * 80f = 240ピクセル）まで徐々に狭まります。
+                const targetDistance = Math.max(240, 450 - (score / 30000) * (450 - 240));
+
+                // 物理的な目標車間距離を、現在の相対速度で割ることで、必要な出現フレーム間隔（spawnInterval）を難易度ごとに正確に逆算！
+                const relativeSpeed = roadSpeed - currentEnemySpeed;
+                spawnInterval = Math.round(targetDistance / relativeSpeed);
+
+                // プレイヤーの左右補間
+                playerX += (targetX - playerX) * 0.25;
+
+                // プレイヤー車から排出される煙
+                if (score % 4 === 0) {
+                    createExhaustSmoke(playerX - carWidth/2 + 11, playerY + carHeight/2);
+                }
+
+                // プレイヤーの車を描画
+                drawCar(playerX, playerY, carWidth, carHeight, playerColor, true);
+
+                // 敵の自動出現管理
+                enemySpawnTimer++;
+                if (enemySpawnTimer >= spawnInterval) {
+                    spawnEnemy();
+                    enemySpawnTimer = 0;
+                }
+
+                // 敵車の更新・描画
+                for (let i = enemies.length - 1; i >= 0; i--) {
+                    const enemy = enemies[i];
+                    
+                    // ゲームの進行度に関係なく、常に完全に一定の相対速度で流れる
+                    enemy.y += (roadSpeed - currentEnemySpeed);
+
+                    // 敵のマフラーから煙を噴射させる
+                    if (score % 4 === 0) {
+                        createExhaustSmoke(enemy.x - carWidth/2 + 11, enemy.y + carHeight/2);
+                    }
+
+                    // 敵の描画
+                    drawCar(enemy.x, enemy.y, enemy.width, enemy.height, enemy.color, false);
+
+                    // 衝突判定
+                    const playerRect = { x: playerX, y: playerY, width: carWidth, height: carHeight };
+                    if (checkCollision(playerRect, enemy)) {
+                        triggerGameOver();
+                    }
+
+                    if (enemy.y > canvas.height + carHeight) {
+                        enemies.splice(i, 1);
+                    }
+                }
+            } else if (gameState === STATE_GAMEOVER) {
+                // ゲームオーバー中も同速度でゆるやかに流す
+                const diffData = DIFFICULTIES[currentDiffKey];
+                const currentEnemySpeed = diffData.enemySpeed;
+                for (let i = 0; i < enemies.length; i++) {
+                    const enemy = enemies[i];
+                    enemy.y += (roadSpeed - currentEnemySpeed) * 0.2;
+                    drawCar(enemy.x, enemy.y, enemy.width, enemy.height, enemy.color, false);
+                }
+            }
+
+            // パーティクルの描画（爆発 ＆ 排気ガス煙）
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.x += p.vx;
+                p.y += p.vy;
+                p.life--;
+
+                const alpha = Math.max(0, p.life / p.maxLife);
+                ctx.save();
+                ctx.globalAlpha = alpha;
+                ctx.fillStyle = p.color;
+                ctx.beginPath();
+                
+                const radius = Math.max(0, p.size * (p.type === 'smoke' ? (1 + (1 - alpha) * 1.5) : alpha)); // 煙は広がり、爆発はしぼむ
+                ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+
+                if (p.life <= 0) {
+                    particles.splice(i, 1);
+                }
+            }
+
+            requestAnimationFrame(update);
+        }
+
+        // イベント登録
+        document.getElementById('start-btn').addEventListener('click', initGame);
+        document.getElementById('restart-btn').addEventListener('click', initGame);
+        document.getElementById('home-btn').addEventListener('click', backToHome);
+
+        window.onload = function() {
+            // 初期選択
+            selectDifficulty('easy');
+            requestAnimationFrame(update);
+        };
+    </script>
+</body>
+</html>
